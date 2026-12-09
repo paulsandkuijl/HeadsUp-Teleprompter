@@ -4,6 +4,7 @@ import unittest
 import tkinter as tk
 import tkinter.font as tkfont
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -204,6 +205,22 @@ class TestAppWiring(unittest.TestCase):
         self.app.camera_choice.set("none")
         self.app.on_camera_source_change()
         self.assertEqual(self.app.camera_index.get(), -1)
+
+    @patch("teleprompter.GestureReader")
+    def test_gesture_reader_error_is_shown(self, reader_class):
+        reader = reader_class.return_value
+        reader.start.return_value = False
+        reader.error = "hand model missing - run download_models.py"
+        original = self.root.after
+        self.root.after = lambda delay, func=None, *args: func(*args) if func else None
+        try:
+            self.app._start_gesture_reader()
+        finally:
+            self.root.after = original
+        self.assertEqual(
+            self.app.preview.cget("text"),
+            "hand model missing - run download_models.py",
+        )
 
     def test_camera_source_selects_index(self):
         self.app.restart_gestures = lambda: None

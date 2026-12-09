@@ -2,6 +2,8 @@ __pycache__/
 *.py[cod]
 *.log
 *.download
+.headsup_models/
+.headsup_extract_*/
 .venv/
 venv/
 vosk-model-*/

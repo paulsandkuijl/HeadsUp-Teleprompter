@@ -19,19 +19,37 @@ def _distance(a, b) -> float:
     return sum((a[i] - b[i]) ** 2 for i in range(3)) ** 0.5
 
 
+def hand_model_ready():
+    """Return True when the verified local hand model is installed."""
+    try:
+        from download_models import MODELS, is_installed
+        spec = next(s for s in MODELS if s.target == "hand_landmarker.task")
+        return is_installed(HERE, spec)
+    except Exception:
+        return False
+
+
 def ensure_model(path, downloader=None):
     """Return a cached hand-landmarker model, downloading it once if absent."""
     path = Path(path)
     if path.exists() and path.stat().st_size > 0:
         return path
     path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(path.name + ".download")
     if downloader is None:
         from urllib.request import urlretrieve
 
         def downloader(destination):
             urlretrieve(MODEL_URL, str(destination))
 
-    downloader(path)
+    try:
+        downloader(temporary)
+        if not temporary.is_file() or temporary.stat().st_size == 0:
+            raise RuntimeError("hand model download did not produce a file")
+        temporary.replace(path)
+    finally:
+        if temporary.exists():
+            temporary.unlink()
     return path
 
 
@@ -64,39 +82,46 @@ class GestureReader:
         self.running = False
         self.thread = None
         self.last_frame = None
+        self.error = ""
 
     def start(self) -> bool:
+        if not hand_model_ready():
+            self.error = "hand model missing - run download_models.py"
+            self.callback("none", None)
+            return False
         try:
             import cv2
             import mediapipe as mp
-            model_path = ensure_model(MODEL_PATH)
         except Exception:
+            self.error = "camera dependencies unavailable"
             self.callback("none", None)
             return False
         capture = cv2.VideoCapture(self.camera_index)
         if not capture.isOpened():
+            self.error = f"no camera at index {self.camera_index}"
             self.callback("none", None)
             return False
         self._capture = capture
         self.running = True
         self.thread = threading.Thread(target=self._loop,
-                                       args=(cv2, mp, model_path), daemon=True)
+                                       args=(cv2, mp, MODEL_PATH), daemon=True)
         self.thread.start()
         return True
 
     def _loop(self, cv2, mp, model_path) -> None:
         capture = self._capture
-        options = mp.tasks.vision.HandLandmarkerOptions(
-            base_options=mp.tasks.BaseOptions(model_asset_path=str(model_path)),
-            running_mode=mp.tasks.vision.RunningMode.VIDEO,
-            num_hands=1,
-            min_hand_detection_confidence=0.6,
-            min_hand_presence_confidence=0.6,
-        )
-        landmarker = mp.tasks.vision.HandLandmarker.create_from_options(options)
-        last_timestamp = 0
-        next_frame = 0.0
+        landmarker = None
         try:
+            options = mp.tasks.vision.HandLandmarkerOptions(
+                base_options=mp.tasks.BaseOptions(model_asset_path=str(model_path)),
+                running_mode=mp.tasks.vision.RunningMode.VIDEO,
+                num_hands=1,
+                min_hand_detection_confidence=0.6,
+                min_hand_presence_confidence=0.6,
+            )
+            landmarker = mp.tasks.vision.HandLandmarker.create_from_options(options)
+            last_timestamp = 0
+            next_frame = 0.0
             while self.running:
                 ok, frame = capture.read()
                 if not ok:
@@ -119,7 +144,8 @@ class GestureReader:
                 else:
                     self.callback("none", frame)
         finally:
-            landmarker.close()
+            if landmarker is not None:
+                landmarker.close()
             capture.release()
 
     def stop(self) -> None:

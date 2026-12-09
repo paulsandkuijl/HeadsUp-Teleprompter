@@ -32,6 +32,12 @@ py -3.11 -m venv .venv
 
 The model downloader is idempotent: rerun it safely if setup is interrupted. It downloads
 about 180 MB from the upstream providers. The models are not stored in this repository.
+Downloads are SHA-256 verified, extracted only into their model folders, and marked complete
+only after all required files are present. A partial or interrupted install is therefore
+repaired by rerunning the downloader.
+
+Gesture control stays disabled until the hand model is installed; the app does not download
+it in the background.
 
 ## Run
 

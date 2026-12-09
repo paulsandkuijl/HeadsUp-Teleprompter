@@ -2,10 +2,11 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from gestures import classify_landmarks, ensure_model
+from gestures import GestureReader, classify_landmarks, ensure_model
 
 PAIRS = [(4, 3), (8, 6), (12, 10), (16, 14), (20, 18)]
 
@@ -48,6 +49,54 @@ class TestGestures(unittest.TestCase):
             ensure_model(path, download)
             self.assertEqual(len(calls), 1)
             self.assertTrue(path.exists())
+
+    @patch("gestures.hand_model_ready", return_value=False)
+    @patch("gestures.ensure_model")
+    def test_missing_hand_model_does_not_download(self, ensure, ready):
+        callback = Mock()
+        reader = GestureReader(callback, camera_index=0)
+        self.assertFalse(reader.start())
+        ensure.assert_not_called()
+        callback.assert_called_with("none", None)
+
+    def test_loop_releases_camera_when_landmarker_creation_fails(self):
+        class FakeCapture:
+            def __init__(self):
+                self.released = False
+
+            def release(self):
+                self.released = True
+
+        class FakeOptions:
+            def __init__(self, **kwargs):
+                pass
+
+        class FakeLandmarker:
+            @staticmethod
+            def create_from_options(options):
+                raise RuntimeError("model failed")
+
+        class FakeVision:
+            HandLandmarker = FakeLandmarker
+            HandLandmarkerOptions = FakeOptions
+            RunningMode = type("RunningMode", (), {"VIDEO": 1})
+
+        class FakeTasks:
+            class BaseOptions:
+                def __init__(self, **kwargs):
+                    pass
+
+            vision = FakeVision()
+
+        class FakeMP:
+            tasks = FakeTasks()
+
+        capture = FakeCapture()
+        reader = GestureReader(Mock(), camera_index=0)
+        reader._capture = capture
+        with self.assertRaises(RuntimeError):
+            reader._loop(None, FakeMP(), Path("hand_landmarker.task"))
+        self.assertTrue(capture.released)
 
 
 if __name__ == "__main__":

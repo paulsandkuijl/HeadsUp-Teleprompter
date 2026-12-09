@@ -748,8 +748,9 @@ class Teleprompter:
             reader = GestureReader(self.on_gesture, camera_index=index)
             if not reader.start():
                 self.clear_gesture_pause()
-                self.root.after(0, lambda i=index: self.preview.configure(
-                    text=f"no camera at index {i}"))
+                message = getattr(reader, "error", "") or f"no camera at index {index}"
+                self.root.after(0, lambda text=message: self.preview.configure(
+                    image="", text=text, fg="#666666"))
             self.gesture_reader = reader
 
     def on_camera_source_change(self):
