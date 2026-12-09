@@ -1,0 +1,11 @@
+__pycache__/
+*.py[cod]
+*.log
+*.download
+.venv/
+venv/
+vosk-model-*/
+hand_landmarker.task
+Start YT*.cmd
+Start Teleprompter.cmd
+docs/superpowers/
